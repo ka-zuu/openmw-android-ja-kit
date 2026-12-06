@@ -33,7 +33,7 @@
 ## 使い方
 
 ```bash
-git clone <このリポジトリ> openmw-android-ja-kit && cd openmw-android-ja-kit
+git clone https://github.com/ka-zuu/openmw-android-ja-kit.git && cd openmw-android-ja-kit
 # 配布ページから openmw-source-YYYYMMDD-ja-locale-beta.zip をダウンロードして、ここに置く
 scripts/setup.sh          # 素材を取得して、パッチを作って当てる
 scripts/build_apk.sh      # → out/openmw-android-ja-arm64-debug.apk
