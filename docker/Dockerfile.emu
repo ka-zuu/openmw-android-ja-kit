@@ -1,0 +1,11 @@
+# Android エミュレータ実行環境（動作確認用）
+# ビルド用イメージに、emulator の実行に要るライブラリだけを足す。
+# SDK（emulator / system image）と AVD は ./cache/ に置くので、イメージには入れない。
+FROM openmw-android-build:latest
+
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libpulse0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 libxdamage1 \
+        libxrandr2 libxkbcommon0 libxkbfile1 libgl1 libegl1 libdbus-1-3 \
+        libasound2t64 libbsd0 libtinfo6 libx11-xcb1 libxcb-cursor0 \
+    && rm -rf /var/lib/apt/lists/*

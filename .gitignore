@@ -1,0 +1,15 @@
+# 許可リスト方式: 下で ! を付けたものだけを管理する。
+# 日本語フォークの ZIP、生成したパッチ（generated/）、Android ポート（android/）、本家のクローン（upstream/）、
+# ビルドキャッシュ（cache/）、APK（out/）、ログ（logs/）、作業用（work/）は管理しない
+/*
+!/.gitignore
+!/AGENTS.md
+!/CLAUDE.md
+!/README.md
+!/LICENSE
+!/docker/
+!/patches/
+!/scripts/
+!/docs/
+
+__pycache__/

@@ -1,0 +1,72 @@
+diff -ruN a/apps/openmw/engine.cpp b/apps/openmw/engine.cpp
+--- a/apps/openmw/engine.cpp	2026-12-04 22:11:04.649422705 +0900
++++ b/apps/openmw/engine.cpp	2026-12-04 22:08:21.000000000 +0900
+@@ -473,6 +473,16 @@
+     if (!Version::checkResourcesVersion(mResDir))
+         Log(Debug::Error) << "Resources dir " << mResDir
+                           << " doesn't match OpenMW binary, the game may work incorrectly.";
++    // [openmw-ja-android] BEGIN: JA の辞書（pinyin.txt / journal_japanese_yomi.tsv）は
++    // カレントディレクトリ（Android の getLocalPath() = "./"）から読まれる。Android のプロセスは
++    // "/" で起動するので、辞書を同梱している resources ディレクトリへ移る。
++#ifdef __ANDROID__
++    std::error_code ec;
++    std::filesystem::current_path(mResDir, ec);
++    if (ec)
++        Log(Debug::Warning) << "Failed to chdir to resources dir " << mResDir << ": " << ec.message();
++#endif
++    // [openmw-ja-android] END
+ }
+ 
+ // Set start cell name
+diff -ruN a/components/bsa/zipfile.hpp b/components/bsa/zipfile.hpp
+--- a/components/bsa/zipfile.hpp	2026-12-04 22:11:04.651422716 +0900
++++ b/components/bsa/zipfile.hpp	2026-12-04 22:08:21.000000000 +0900
+@@ -2,6 +2,10 @@
+ #define OPENMW_COMPONENTS_BSA_ZIPFILE_HPP
+ 
+ #include <string.h>
++#include <chrono>
++#include <ctime>
++#include <filesystem>
++#include <fstream>
+ #include <istream>
+ #include <mutex>
+ 
+@@ -81,10 +85,26 @@
+             int hour = static_cast<int>((dosTime >> 11) & 0x1f);
+             int minute = static_cast<int>((dosTime >> 5) & 0x3f);
+             int second = static_cast<int>((dosTime & 0x1f) * 2);
++#ifdef __ANDROID__
++            // [openmw-ja-android] NDK r26 の libc++ には year_month_day / clock_cast が無い。
++            // timegm で UTC の time_t にし、system_clock と file_clock の現在時刻の差で写す
++            std::tm tm{};
++            tm.tm_year = year - 1900;
++            tm.tm_mon = static_cast<int>(month) - 1;
++            tm.tm_mday = static_cast<int>(day);
++            tm.tm_hour = hour;
++            tm.tm_min = minute;
++            tm.tm_sec = second;
++            const auto st = std::chrono::system_clock::from_time_t(timegm(&tm));
++            return std::filesystem::file_time_type::clock::now()
++                + std::chrono::duration_cast<std::filesystem::file_time_type::duration>(
++                    st - std::chrono::system_clock::now());
++#else
+             auto st = std::chrono::sys_days{ std::chrono::year_month_day{
+                 std::chrono::year{ year }, std::chrono::month{ month }, std::chrono::day{ day } } } +
+                 std::chrono::hours{ hour } + std::chrono::minutes{ minute } + std::chrono::seconds{ second };
+             return std::chrono::clock_cast<std::chrono::file_clock>(st);
++#endif
+         }
+ 
+         static std::string filenameToStem(const char* filename)
+diff -ruN a/components/debug/systemlocaleja.cpp b/components/debug/systemlocaleja.cpp
+--- a/components/debug/systemlocaleja.cpp	2026-12-04 22:11:04.651422716 +0900
++++ b/components/debug/systemlocaleja.cpp	2026-12-04 22:08:21.000000000 +0900
+@@ -11,6 +11,7 @@
+ #else
+ #include <cstdlib>
+ #include <cstring>
++#include <initializer_list>
+ #endif
+ 
+ namespace Debug::JaSystemLocale

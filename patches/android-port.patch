@@ -1,0 +1,455 @@
+diff --git a/source/app/build.gradle b/source/app/build.gradle
+index 70ed142..6030440 100644
+--- a/source/app/build.gradle
++++ b/source/app/build.gradle
+@@ -773,7 +773,8 @@ android {
+         minSdk 21
+ 
+         ndk {
+-            abiFilters "arm64-v8a"
++            // [openmw-ja-android] -Pabis=x86_64 でエミュレータ用（ARM 変換なし）の APK を作れるようにする
++            abiFilters(*((project.findProperty('abis') ?: 'arm64-v8a').toString().split(',')))
+         }
+     }
+ 
+diff --git a/source/app/src/main/java/file/GameInstaller.kt b/source/app/src/main/java/file/GameInstaller.kt
+index 009ea56..bf96be4 100644
+--- a/source/app/src/main/java/file/GameInstaller.kt
++++ b/source/app/src/main/java/file/GameInstaller.kt
+@@ -107,6 +107,7 @@ class GameInstaller(path: String) {
+         val charset = when (encoding) {
+             "win1250" -> Charset.forName("windows-1250")
+             "win1251" -> Charset.forName("windows-1251")
++            "utf8" -> Charsets.UTF_8
+             else -> Charset.forName("windows-1252")
+         }
+ 
+@@ -143,7 +144,7 @@ class GameInstaller(path: String) {
+     companion object {
+         const val INI_NAME = "Morrowind.ini"
+         const val DATA_NAME = "Data Files"
+-        const val DEFAULT_CHARSET_PREF = "win1252"
++        const val DEFAULT_CHARSET_PREF = "utf8"
+ 
+         /** Returns the configured Data Files directory. */
+         fun getDataFilesFile(ctx: Context): File {
+diff --git a/source/app/src/main/java/ui/activity/MainActivity.kt b/source/app/src/main/java/ui/activity/MainActivity.kt
+index 045efc3..40677b3 100644
+--- a/source/app/src/main/java/ui/activity/MainActivity.kt
++++ b/source/app/src/main/java/ui/activity/MainActivity.kt
+@@ -701,6 +701,44 @@ class MainActivity : AppCompatActivity() {
+         return if (path.isEmpty()) null else File(path)
+     }
+ 
++    /**
++     * [openmw-ja-android] Japanese fallback lines, matching the Japanese fork's desktop
++     * launcher (applyJapaneseFallbackOverrides): the translated character-creation and
++     * level-up texts from japanese_fallback_overrides.tsv plus Fonts_Font_0=ja_JP.
++     * Empty unless the game language is utf8. Read straight from the APK assets so an
++     * update with an unchanged versionCode still picks up a new TSV.
++     */
++    private fun japaneseFallbackOverrides(): String {
++        if (prefs.getString("pref_encoding", GameInstaller.DEFAULT_CHARSET_PREF) != "utf8")
++            return ""
++
++        val out = StringBuilder()
++        var hasFont = false
++        try {
++            assets.open("libopenmw/openmw/japanese_fallback_overrides.tsv").bufferedReader(Charsets.UTF_8).useLines { lines ->
++                lines.forEach { line ->
++                    val trimmed = line.trim()
++                    if (trimmed.isEmpty() || trimmed.startsWith("#"))
++                        return@forEach
++                    val tab = line.indexOf('\t')
++                    if (tab <= 0)
++                        return@forEach
++                    val key = line.substring(0, tab).trim()
++                    if (key.isEmpty())
++                        return@forEach
++                    if (key == "Fonts_Font_0")
++                        hasFont = true
++                    out.append("fallback=").append(key).append(',').append(line.substring(tab + 1)).append('\n')
++                }
++            }
++        } catch (e: IOException) {
++            Log.w(TAG, "Japanese fallback overrides are missing from the APK", e)
++        }
++        if (!hasFont)
++            out.append("fallback=Fonts_Font_0,ja_JP\n")
++        return out.toString()
++    }
++
+     /**
+      * Generates openmw.cfg using values from openmw.base.cfg combined with mod manager settings
+      */
+@@ -751,6 +789,9 @@ class MainActivity : AppCompatActivity() {
+                 append('\n')
+                 append(fallback)
+                 append('\n')
++                // [openmw-ja-android] Must follow the Morrowind.ini fallbacks: the engine keeps
++                // the last value of a repeated fallback key.
++                append(japaneseFallbackOverrides())
+ 
+                 resources.mods
+                     .filter { it.enabled && ModsPaths.fileExistsIn(it.filename, activeDataFilesList) }
+diff --git a/source/app/src/main/res/values-de/strings.xml b/source/app/src/main/res/values-de/strings.xml
+index d7bd771..baef871 100644
+--- a/source/app/src/main/res/values-de/strings.xml
++++ b/source/app/src/main/res/values-de/strings.xml
+@@ -40,7 +40,7 @@
+     <string name="user_resources_was_reset">Benutzerressourcen wurden auf Standardwerte zurückgesetzt</string>
+     <string name="pref_lang">Spracheinstellungen</string>
+     <string name="pref_encoding">Zeichenkodierung</string>
+-    <string name="pref_encoding_default">win1252</string>
++    <string name="pref_encoding_default">utf8</string>
+     <string name="btn_opacityPlus">Alpha+</string>
+     <string name="btn_opacityMinus">Alpha-</string>
+     <string name="btn_sizePlus">Größe+</string>
+@@ -135,6 +135,7 @@
+         <item>Mittel- und Osteuropäisch (win1250)</item>
+         <item>Kyrillisch (win1251)</item>
+         <item>Latein (win1252)</item>
++        <item>Japanisch (utf8)</item>
+     </string-array>
+     <string-array name="gs_factor_strength_into_hand_to_hand_combat_entries">
+         <item>Aus</item>
+diff --git a/source/app/src/main/res/values-fr/strings.xml b/source/app/src/main/res/values-fr/strings.xml
+index e6c89d1..71bc095 100644
+--- a/source/app/src/main/res/values-fr/strings.xml
++++ b/source/app/src/main/res/values-fr/strings.xml
+@@ -40,7 +40,7 @@
+     <string name="user_resources_was_reset">Les ressources utilisateur ont été réinitialisées aux valeurs par défaut</string>
+     <string name="pref_lang">Paramètres de langue</string>
+     <string name="pref_encoding">Langue du jeu</string>
+-    <string name="pref_encoding_default">win1252</string>
++    <string name="pref_encoding_default">utf8</string>
+     <string name="btn_opacityPlus">Alpha+</string>
+     <string name="btn_opacityMinus">Alpha-</string>
+     <string name="btn_sizePlus">Taille+</string>
+@@ -135,6 +135,7 @@
+         <item>Europe centrale et orientale (win1250)</item>
+         <item>Cyrillique (win1251)</item>
+         <item>Latin (win1252)</item>
++        <item>Japonais (utf8)</item>
+     </string-array>
+     <string-array name="gs_factor_strength_into_hand_to_hand_combat_entries">
+         <item>Désactivé</item>
+diff --git a/source/app/src/main/res/values-pl/strings.xml b/source/app/src/main/res/values-pl/strings.xml
+index 524ca7c..3ea9f00 100644
+--- a/source/app/src/main/res/values-pl/strings.xml
++++ b/source/app/src/main/res/values-pl/strings.xml
+@@ -40,7 +40,7 @@
+     <string name="user_resources_was_reset">Zasoby użytkownika zostały przywrócone do wartości domyślnych</string>
+     <string name="pref_lang">Ustawienia języka</string>
+     <string name="pref_encoding">Język gry</string>
+-    <string name="pref_encoding_default">win1252</string>
++    <string name="pref_encoding_default">utf8</string>
+     <string name="btn_opacityPlus">Alfa+</string>
+     <string name="btn_opacityMinus">Alfa-</string>
+     <string name="btn_sizePlus">Rozmiar+</string>
+@@ -135,6 +135,7 @@
+         <item>Europa Środkowa i Wschodnia (win1250)</item>
+         <item>Cyrylica (win1251)</item>
+         <item>Łaciński (win1252)</item>
++        <item>Japoński (utf8)</item>
+     </string-array>
+     <string-array name="gs_factor_strength_into_hand_to_hand_combat_entries">
+         <item>Wyłączone</item>
+diff --git a/source/app/src/main/res/values-ru/strings.xml b/source/app/src/main/res/values-ru/strings.xml
+index 5cc6d5d..db286d1 100644
+--- a/source/app/src/main/res/values-ru/strings.xml
++++ b/source/app/src/main/res/values-ru/strings.xml
+@@ -40,7 +40,7 @@
+     <string name="user_resources_was_reset">Пользовательские ресурсы сброшены к значениям по умолчанию</string>
+     <string name="pref_lang">Настройки языка</string>
+     <string name="pref_encoding">Язык игры</string>
+-    <string name="pref_encoding_default">win1252</string>
++    <string name="pref_encoding_default">utf8</string>
+     <string name="btn_opacityPlus">Прозрачность+</string>
+     <string name="btn_opacityMinus">Прозрачность-</string>
+     <string name="btn_sizePlus">Размер+</string>
+@@ -135,6 +135,7 @@
+         <item>Центральная и Восточная Европа (win1250)</item>
+         <item>Кириллица (win1251)</item>
+         <item>Латиница (win1252)</item>
++        <item>Японский (utf8)</item>
+     </string-array>
+     <string-array name="gs_factor_strength_into_hand_to_hand_combat_entries">
+         <item>Выкл.</item>
+diff --git a/source/app/src/main/res/values-sv/strings.xml b/source/app/src/main/res/values-sv/strings.xml
+index 755984e..3302686 100644
+--- a/source/app/src/main/res/values-sv/strings.xml
++++ b/source/app/src/main/res/values-sv/strings.xml
+@@ -40,7 +40,7 @@
+     <string name="user_resources_was_reset">Användarresurserna återställdes till standardvärden</string>
+     <string name="pref_lang">Språkinställningar</string>
+     <string name="pref_encoding">Spelspråk</string>
+-    <string name="pref_encoding_default">win1252</string>
++    <string name="pref_encoding_default">utf8</string>
+     <string name="btn_opacityPlus">Alfa+</string>
+     <string name="btn_opacityMinus">Alfa-</string>
+     <string name="btn_sizePlus">Storlek+</string>
+@@ -135,6 +135,7 @@
+         <item>Central- och östeuropeisk (win1250)</item>
+         <item>Kyrillisk (win1251)</item>
+         <item>Latinsk (win1252)</item>
++        <item>Japanska (utf8)</item>
+     </string-array>
+     <string-array name="gs_factor_strength_into_hand_to_hand_combat_entries">
+         <item>Av</item>
+diff --git a/source/app/src/main/res/values/strings.xml b/source/app/src/main/res/values/strings.xml
+index 59a2182..9d59a42 100644
+--- a/source/app/src/main/res/values/strings.xml
++++ b/source/app/src/main/res/values/strings.xml
+@@ -5,11 +5,13 @@
+         <item>Central and Eastern European (win1250)</item>
+         <item>Cyrillic (win1251)</item>
+         <item>Latin (win1252)</item>
++        <item>Japanese (utf8)</item>
+     </string-array>
+     <string-array name="pref_encoding_values">
+         <item>win1250</item>
+         <item>win1251</item>
+         <item>win1252</item>
++        <item>utf8</item>
+     </string-array>
+     <string-array name="gs_factor_strength_into_hand_to_hand_combat_entries">
+         <item>Off</item>
+@@ -105,7 +107,7 @@
+     <string name="user_resources_was_reset">User resources were reset to default values</string>
+     <string name="pref_lang">Language Settings</string>
+     <string name="pref_encoding">Game Language</string>
+-    <string name="pref_encoding_default">win1252</string>
++    <string name="pref_encoding_default">utf8</string>
+     <string name="btn_opacityPlus">Alpha+</string>
+     <string name="btn_opacityMinus">Alpha-</string>
+     <string name="btn_sizePlus">Size+</string>
+@@ -367,7 +369,7 @@ OpenMW by the OpenMW Team since 2008</string>
+     <string name="launcher_auto_none_title">No game data found</string>
+     <string name="launcher_auto_none_message">No Morrowind folder was found on any drive (one with Morrowind.ini and a “Data Files” folder). Copy the game data to the device or pick the folder with “Choose folder”.</string>
+     <string name="launcher_auto_pick">Which game data should be used?</string>
+-    <string name="launcher_encoding_summary">Character set of your Morrowind edition: Latin for English, German, French and others, Cyrillic for Russian, Central and Eastern European for Polish.</string>
++    <string name="launcher_encoding_summary">Character set of your Morrowind edition: Latin for English, German, French and others, Cyrillic for Russian, Central and Eastern European for Polish, Japanese for the Japanese translation (tes3jp).</string>
+     <string name="pref_right_look_title">Look around with</string>
+     <string name="pref_right_look_summary">Right stick: a stick on the screen. Swipe area: no stick, swipe on a free part of the screen.</string>
+     <string name="launcher_hint_values">L1/R1: change value</string>
+diff --git a/source/app/src/main/res/xml/gs_advanced.xml b/source/app/src/main/res/xml/gs_advanced.xml
+index ccaea64..468a46e 100644
+--- a/source/app/src/main/res/xml/gs_advanced.xml
++++ b/source/app/src/main/res/xml/gs_advanced.xml
+@@ -1,7 +1,7 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+     <Preference android:key="pref_user_data_dir" android:title="@string/user_data_dir_title" />
+-    <ListPreference android:key="pref_encoding" android:title="@string/pref_encoding" android:dialogTitle="@string/pref_encoding" android:entries="@array/pref_encoding_entries" android:entryValues="@array/pref_encoding_values" android:defaultValue="win1252" android:summary="@string/launcher_encoding_summary" />
++    <ListPreference android:key="pref_encoding" android:title="@string/pref_encoding" android:dialogTitle="@string/pref_encoding" android:entries="@array/pref_encoding_entries" android:entryValues="@array/pref_encoding_values" android:defaultValue="utf8" android:summary="@string/launcher_encoding_summary" />
+     <CheckBoxPreference android:key="pref_cheats_enabled" android:title="@string/pref_cheats_enabled_title" android:summary="@string/pref_cheats_enabled_summary" android:defaultValue="false" />
+     <CheckBoxPreference android:key="pref_skip_gui" android:title="@string/pref_skip_gui_title" android:summary="@string/pref_skip_gui_summary" android:defaultValue="false" />
+     <EditTextPreference android:key="commandLine" android:title="@string/pref_commandLine" />
+diff --git a/source/buildscripts/CMakeLists.txt b/source/buildscripts/CMakeLists.txt
+index a56715e..967ea12 100644
+--- a/source/buildscripts/CMakeLists.txt
++++ b/source/buildscripts/CMakeLists.txt
+@@ -378,6 +378,9 @@ ExternalProject_Add(mygui
+         URL_HASH ${MYGUI_HASH}
+         DOWNLOAD_DIR ${download_dir}
+ 
++        # [openmw-ja-android] CJK 折り返しと日本語の行頭禁則（日本語フォークの apply_mygui_patch.cmake 相当）
++        PATCH_COMMAND patch -d <SOURCE_DIR> -p1 -t -N < ${CMAKE_SOURCE_DIR}/patches/openmw-ja/mygui-cjk.patch
++
+         CONFIGURE_COMMAND ${wrapper_command} cmake <SOURCE_DIR>
+         ${COMMON_CMAKE_ARGS}
+         -DMYGUI_RENDERSYSTEM=1
+@@ -449,6 +452,23 @@ ExternalProject_Add(zlib
+         INSTALL_COMMAND ${wrapper_command} $(MAKE) install
+ )
+ 
++# [openmw-ja-android] 日本語フォーク（OpenMWCH 由来の zip BSA）が find_package(minizip) を要求する
++ExternalProject_Add(minizip
++        DEPENDS zlib
++        URL https://github.com/madler/zlib/archive/refs/tags/v1.3.1.tar.gz
++        DOWNLOAD_DIR ${download_dir}
++        DOWNLOAD_NAME zlib-v1.3.1.tar.gz
++
++        SOURCE_SUBDIR contrib/minizip
++        PATCH_COMMAND cp ${CMAKE_SOURCE_DIR}/patches/openmw-ja/minizip/CMakeLists.txt <SOURCE_DIR>/contrib/minizip/CMakeLists.txt
++
++        CONFIGURE_COMMAND ${wrapper_command} cmake <SOURCE_DIR>/contrib/minizip
++        ${COMMON_CMAKE_ARGS}
++
++        BUILD_COMMAND ${wrapper_command} $(MAKE)
++        INSTALL_COMMAND ${wrapper_command} $(MAKE) install
++)
++
+ ExternalProject_Add(libxml
+         DEPENDS zlib
+ 
+@@ -612,10 +632,16 @@ set(OPENMW_PATCH
+         python3 ${CMAKE_SOURCE_DIR}/patches/openmw051-final/apply-android-graphics-followup2.py <SOURCE_DIR> &&
+         python3 ${CMAKE_SOURCE_DIR}/patches/openmw051-final/apply-android-graphics-followup3.py <SOURCE_DIR> &&
+         python3 ${CMAKE_SOURCE_DIR}/patches/openmw051-final/apply-android-graphics-followup4.py <SOURCE_DIR> &&
+-        python3 ${CMAKE_SOURCE_DIR}/patches/openmw051-final/apply-android-best-attack.py <SOURCE_DIR>
++        python3 ${CMAKE_SOURCE_DIR}/patches/openmw051-final/apply-android-best-attack.py <SOURCE_DIR> &&
++        # 作者のリリース APK にあってリポジトリに無いシェーダー改変（ランチャーの起動前チェックが要求する）
++        python3 ${CMAKE_SOURCE_DIR}/patches/openmw051-final/apply-android-release-shader-sync.py <SOURCE_DIR> &&
++        # [openmw-ja-android] 日本語フォーク差分（バイナリを含むので git apply）。展開先はこのリポジトリの
++        # 下にあるため、GIT_CEILING_DIRECTORIES で親リポジトリを見ないようにする
++        cd <SOURCE_DIR> && GIT_CEILING_DIRECTORIES=${CMAKE_BINARY_DIR} git apply --whitespace=nowarn ${CMAKE_SOURCE_DIR}/patches/openmw-ja/ja-locale.patch &&
++        cd <SOURCE_DIR> && GIT_CEILING_DIRECTORIES=${CMAKE_BINARY_DIR} git apply ${CMAKE_SOURCE_DIR}/patches/openmw-ja/android-ja-runtime.patch
+ )
+ ExternalProject_Add(openmw
+-        DEPENDS boost openal osg mygui ffmpeg sdl2 bullet lz4 luajit libicu
++        DEPENDS boost openal osg mygui ffmpeg sdl2 bullet lz4 luajit libicu minizip
+ 
+         URL https://github.com/OpenMW/openmw/archive/${OPENMW_VERSION}.tar.gz
+         #URL_HASH ${OPENMW_HASH}
+diff --git a/source/buildscripts/build.sh b/source/buildscripts/build.sh
+index 96ee783..bf979e8 100644
+--- a/source/buildscripts/build.sh
++++ b/source/buildscripts/build.sh
+@@ -211,15 +211,22 @@ if [[ $DEPLOY_RESOURCES = "true" ]]; then
+ 	# resources
+ 	cp -r "$SRC/resources" "$DST"
+ 
++	# [openmw-ja-android] 日本語フォークの辞書。PC 版は実行ファイルの横に置くが、Android では
++	# エンジンが resources ディレクトリへ chdir して読む（patches/openmw-ja/android-ja-runtime.patch）
++	cp "$SRC/journal_japanese_yomi.tsv" "$SRC/pinyin.txt" "$DST/resources/"
++
+ 	# global config
+ 	mkdir -p "$DST/openmw/"
+ 	cp "$SRC/defaults.bin" "$DST/openmw/"
+ 	cp "$SRC/gamecontrollerdb.txt" "$DST/openmw/"
++	# [openmw-ja-android] 日本語の fallback（MainActivity.japaneseFallbackOverrides が読む）
++	cp "$SRC/japanese_fallback_overrides.tsv" "$DST/openmw/"
+ 	# OpenMW 0.51 adds an engine-owned data path for resources/vfs-mw.
+ 	# Do not strip every data= line as the old CaveBros pipeline did; remove
+ 	# only data-local and preserve the internal vfs-mw entry. MainActivity
+ 	# rewrites it to the writable Android resource mirror at runtime.
+-	grep -v '^data-local=' "$SRC/openmw.cfg" >> "$DST/openmw/openmw.base.cfg"
++	# user-data= is supplied once by app/openmw.base.cfg; OpenMW rejects duplicates.
++	grep -v -e '^data-local=' -e '^user-data=' "$SRC/openmw.cfg" >> "$DST/openmw/openmw.base.cfg"
+ 	cat "$DIR/../app/openmw.base.cfg" >> "$DST/openmw/openmw.base.cfg"
+ 
+ 	# Immutable engine marker consumed by app/build.gradle. Prevents accidentally
+diff --git a/source/buildscripts/include/version.sh b/source/buildscripts/include/version.sh
+index 18a03a0..8e4d226 100644
+--- a/source/buildscripts/include/version.sh
++++ b/source/buildscripts/include/version.sh
+@@ -27,7 +27,8 @@ elif [[ $ARCH = "arm64" ]]; then
+ elif [[ $ARCH = "x86_64" ]]; then
+ 	ABI="x86_64"
+ 	NDK_TRIPLET="x86_64-linux-android"
+-	FFMPEG_CPU="intel"
++	# [openmw-ja-android] NDK r26 の clang は -march=intel を受け付けない
++	FFMPEG_CPU="x86-64"
+ 	BOOST_ARCH="x86"
+ 	BOOST_ADDRESS_MODEL="64"
+ 	LUAJIT_HOST_CC="gcc -m64"
+diff --git a/source/buildscripts/patches/openmw-ja/minizip/CMakeLists.txt b/source/buildscripts/patches/openmw-ja/minizip/CMakeLists.txt
+new file mode 100644
+index 0000000..d414c0d
+--- /dev/null
++++ b/source/buildscripts/patches/openmw-ja/minizip/CMakeLists.txt
+@@ -0,0 +1,27 @@
++# [openmw-ja-android] zlib contrib/minizip（unzip.h の古典 API）を静的ライブラリにする。
++# 日本語フォーク（OpenMWCH 由来）の components/bsa/zipfile が
++# find_package(minizip REQUIRED) / minizip::minizip / <minizip/unzip.h> を使う。
++cmake_minimum_required(VERSION 3.16)
++project(minizip C)
++
++find_package(ZLIB REQUIRED)
++
++add_library(minizip STATIC ioapi.c unzip.c zip.c)
++# ioapi.h は自前で __USE_FILE_OFFSET64 を立てるので、bionic（API 21）では fseeko/ftello が
++# fseeko64（API 24〜）扱いになり宣言が消える。USE_FILE32API で fopen/fseek/ftell を使う。
++# arm64 は long が 64bit なので 4GB 超のファイルも扱える（32bit ABI では 2GB まで）
++target_compile_definitions(minizip PRIVATE USE_FILE32API)
++target_link_libraries(minizip PUBLIC ZLIB::ZLIB)
++target_include_directories(minizip PUBLIC
++    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
++    $<INSTALL_INTERFACE:include>)
++
++install(TARGETS minizip EXPORT minizipTargets ARCHIVE DESTINATION lib)
++install(FILES ioapi.h unzip.h zip.h DESTINATION include/minizip)
++install(EXPORT minizipTargets NAMESPACE minizip:: DESTINATION lib/cmake/minizip)
++file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/minizipConfig.cmake
++"include(CMakeFindDependencyMacro)
++find_dependency(ZLIB)
++include(\"\${CMAKE_CURRENT_LIST_DIR}/minizipTargets.cmake\")
++")
++install(FILES ${CMAKE_CURRENT_BINARY_DIR}/minizipConfig.cmake DESTINATION lib/cmake/minizip)
+diff --git a/source/buildscripts/patches/openmw051-final/apply-android-release-shader-sync.py b/source/buildscripts/patches/openmw051-final/apply-android-release-shader-sync.py
+new file mode 100644
+index 0000000..c247e84
+--- /dev/null
++++ b/source/buildscripts/patches/openmw051-final/apply-android-release-shader-sync.py
+@@ -0,0 +1,69 @@
++#!/usr/bin/env python3
++"""作者のリリース APK（0.51.0-20）にあって、このリポジトリに入っていないシェーダー改変を当てる。
++
++作者は "Hotfix 0.51(3) Fixed maps"（549f4f0）で、ランチャー（MainActivity.kt）に
++OPENMW_ANDROID_051_LOCALMAP_OBJECT_FOG_BYPASS_V1 の検査だけを追加し、シェーダー側の改変は
++コミットしていない。そのため、リポジトリからビルドすると、ランチャーが
++"OpenMW runtime assets are missing from this APK" で起動を止める。
++水面の OPENMW_ANDROID_051_WATER_PROJECTIVE_SCREEN_COORDS も同じ状況（app/build.gradle が検査している）。
++
++中身は、作者の OpenMW.0.51-20.apk の assets/libopenmw/resources/shaders/compatibility/ にある
++objects.frag / water.vert / water.frag との差分。コメントと空行の違いは取り込んでいない。
++どちらもシェーダー内で完結していて、C++ 側の変更は要らない。
++
++使い方: python3 apply-android-release-shader-sync.py <OpenMW のソースディレクトリ>
++すでに当たっている場合は何もしない。
++"""
++import sys
++from pathlib import Path
++
++root = Path(sys.argv[1]) / "files" / "shaders" / "compatibility"
++
++
++def patch(rel, marker, edits):
++    path = root / rel
++    text = path.read_text(encoding="utf-8")
++    if marker in text:
++        print(f"{rel}: already applied")
++        return
++    for old, new in edits:
++        if text.count(old) != 1:
++            sys.exit(f"ERROR: {rel}: anchor not found exactly once:\n{old}")
++        text = text.replace(old, new)
++    path.write_text(text, encoding="utf-8")
++    print(f"{rel}: applied {marker}")
++
++
++patch("objects.frag", "OPENMW_ANDROID_051_LOCALMAP_OBJECT_FOG_BYPASS_V1", [(
++    "    gl_FragData[0] = applyFogAtPos(gl_FragData[0], passViewPos, far);\n",
++    "    // OPENMW_ANDROID_051_LOCALMAP_OBJECT_FOG_BYPASS_V1\n"
++    "    // LocalMapRenderToTexture sets screenRes=(1,1) and disables fog through\n"
++    "    // its own osg/gl_Fog state. The Android/GL4ES ordinary-object path uses\n"
++    "    // explicit omwFog* world-camera uniforms instead, so applying that fog to\n"
++    "    // the orthographic LocalMap RTT washes Object/Static textures into the\n"
++    "    // current world fog colour. Keep explicit fog everywhere except LocalMap.\n"
++    "    if (screenRes.x > 1.5 || screenRes.y > 1.5)\n"
++    "        gl_FragData[0] = applyFogAtPos(gl_FragData[0], passViewPos, far);\n",
++)])
++
++patch("water.vert", "OPENMW_ANDROID_051_WATER_PROJECTIVE_SCREEN_COORDS", [
++    ("varying float linearDepth;\n",
++     "varying float linearDepth;\n"
++     "varying vec4 screenPosition; // OPENMW_ANDROID_051_WATER_PROJECTIVE_SCREEN_COORDS\n"),
++    ("    gl_Position = modelToClip(gl_Vertex);\n",
++     "    gl_Position = modelToClip(gl_Vertex);\n"
++     "    screenPosition = gl_Position;\n"),
++])
++
++patch("water.frag", "OPENMW_ANDROID_051_WATER_PROJECTIVE_SCREEN_COORDS", [
++    ("varying float linearDepth;\n",
++     "varying float linearDepth;\n"
++     "varying vec4 screenPosition; // OPENMW_ANDROID_051_WATER_PROJECTIVE_SCREEN_COORDS\n"),
++    ("    vec2 screenCoords = gl_FragCoord.xy / screenRes;\n",
++     "    // OPENMW_ANDROID_051_WATER_PROJECTIVE_SCREEN_COORDS\n"
++     "    // On Android custom resolutions, the shared screenRes uniform can briefly retain\n"
++     "    // the host/native display size during startup. Derive normalized screen UV from\n"
++     "    // the water vertex clip position instead, so reflection/refraction sampling is\n"
++     "    // resolution-independent from the very first rendered frame.\n"
++     "    vec2 screenCoords = (screenPosition.xy / screenPosition.w) * 0.5 + 0.5;\n"),
++])
